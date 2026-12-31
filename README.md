@@ -1,31 +1,50 @@
-# Cần Thơ 3D — mô phỏng đô thị
+# Cần Thơ 3D — bản mô phỏng web
 
-Ứng dụng web CesiumJS + Vite, mở tại trung tâm Cần Thơ. Three.js được cài sẵn để mở rộng mô hình 3D tương tác.
+Ứng dụng khám phá địa lý 3D chạy bằng Vite + CesiumJS, có thể hiển thị Google Photorealistic 3D Tiles khi cấu hình đúng API key. Dữ liệu đường, footprint nhà và địa điểm được tải theo vùng từ OpenStreetMap/Overpass.
 
-## Chạy local
+## Chạy dự án
 
 ```bash
 npm install
 cp .env.example .env
-# Điền VITE_GOOGLE_MAPS_API_KEY trong .env
+# sửa .env và đặt VITE_GOOGLE_MAPS_API_KEY
 npm run dev
 ```
 
-## Google Photorealistic 3D Tiles
+## Triển khai GitHub Pages
 
-Tạo project Google Cloud, bật **Map Tiles API**, cấu hình billing và tạo API key. Đặt key vào `.env` dưới tên `VITE_GOOGLE_MAPS_API_KEY`. Không commit file `.env` hoặc đăng key công khai. Nếu triển khai Pages, thêm GitHub Actions secret tên `VITE_GOOGLE_MAPS_API_KEY`.
+1. Repository Settings → Pages → Build and deployment → chọn GitHub Actions.
+2. Repository Settings → Secrets and variables → Actions → New repository secret.
+3. Tạo secret tên `VITE_GOOGLE_MAPS_API_KEY` và dán API key Google Maps Platform.
+4. Kiểm tra Actions để xem build/deploy có thành công không.
 
-## Tính năng đã có trong bản hiện tại
+Google Map Tiles API cần bật dịch vụ, billing và giới hạn key theo website của bạn. Không đưa key thật vào Git. Nếu không có key, ứng dụng vẫn mở Cesium nhưng lớp Google Photorealistic 3D Tiles sẽ không tải.
 
-- Camera Cesium đặt tại trung tâm Cần Thơ, có địa hình Cesium World Terrain.
-- Tải Google Photorealistic 3D Tiles khi có API key hợp lệ.
-- Tải theo từng vùng nhỏ dữ liệu OSM: đường, footprint nhà, địa điểm tiện ích/cửa hàng; tải lại khi nhân vật đi xa khỏi vùng đã tải.
-- Nhân vật 3D cơ bản, đi bộ/chạy bằng WASD, phím mũi tên hoặc cụm nút cảm ứng.
-- Một số xe mô phỏng di chuyển dọc các hình học tuyến đường OSM đã tải.
-- Chạm/chọn điểm OSM để mở lời chào tiếng Việt và dùng giọng đọc tiếng Việt có sẵn của trình duyệt nếu thiết bị hỗ trợ.
+## Điều khiển
 
-## Giới hạn cần biết
+- PC: WASD hoặc phím mũi tên để di chuyển; Shift để chạy.
+- Điện thoại: cụm nút cảm ứng.
+- Tìm địa điểm: nhập tên đường/địa danh Cần Thơ trong ô tìm kiếm.
+- GPS: nút định vị yêu cầu người dùng cấp quyền vị trí; nên chạy trên HTTPS.
+- Theo dõi: bật/tắt camera bám theo nhân vật.
+- Chọn địa điểm OSM để xem thông tin và dùng giọng đọc tiếng Việt của trình duyệt nếu thiết bị có voice vi-VN.
 
-Đây là bản prototype có thể mở rộng, chưa phải game mô phỏng hoàn chỉnh. Mô hình người/xe hiện là hình khối đơn giản, lời thoại NPC là câu mẫu (không phải hội thoại AI), xe là đối tượng mô phỏng chứ chưa có hệ thống giao thông thực. Dữ liệu OSM được tải theo vùng quanh người chơi và phụ thuộc máy chủ Overpass, không phải gói offline toàn thành phố. Nhà OSM là footprint/chiều cao ước lượng từ tag, không phải ảnh chụp 3D. Ảnh 3D chân thực phụ thuộc vùng phủ và điều khoản/API key của Google.
+## Công nghệ
 
-Địa giới hành chính Cần Thơ sau sắp xếp năm 2025 chưa được đóng gói thành lớp ranh giới riêng trong bản này. Không nên hiểu bản đồ hiện tại là đã bao phủ/kiểm chứng toàn bộ địa giới thành phố.
+- CesiumJS: địa cầu 3D, camera, địa hình, entity và Google 3D Tiles.
+- Vite: dev server và build.
+- OpenStreetMap + Overpass API: dữ liệu đường, công trình có footprint và POI theo vùng.
+- Web Speech API: đọc lời chào mẫu tiếng Việt.
+- GitHub Actions: build và deploy Pages.
+
+## Giới hạn quan trọng — không quảng cáo quá khả năng
+
+Đây là prototype mô phỏng địa lý, không phải game AAA hay bản sao chính xác từng căn nhà. Nhân vật và phương tiện hiện là entity hình học đơn giản; không có animation skeletal, lái xe, AI giao thông, hội thoại AI thời gian thực hoặc hệ thống nhiệm vụ. Lời thoại là mẫu, không phải người dân thật. Nhà OSM chỉ dùng footprint và chiều cao có tag hoặc ước lượng; Google 3D Tiles mới là lớp ảnh 3D chân thực và phụ thuộc vùng phủ/API key/billing.
+
+Dữ liệu OSM tải theo cửa sổ quanh người chơi nên không phải bản đồ offline toàn thành phố. Máy chủ Overpass/Nominatim có giới hạn sử dụng, có thể chậm hoặc tạm từ chối. Không nên gọi liên tục hoặc dùng như backend thương mại không giới hạn.
+
+Cần Thơ mở rộng địa giới năm 2025 gồm khu vực Cần Thơ, Hậu Giang và Sóc Trăng trước sắp xếp. Bản hiện tại chưa đóng gói và kiểm chứng lớp polygon địa giới mới này; camera có thể di chuyển ra ngoài vùng trung tâm nhưng không đồng nghĩa đã có dữ liệu chi tiết toàn địa giới.
+
+## Kiểm thử
+
+GitHub Actions workflow `Build check` chạy `npm install` và `npm run build`. Workflow Pages triển khai khi repo đã bật GitHub Pages bằng GitHub Actions. Chỉ đánh dấu phát hành thành công khi tab Actions hiển thị trạng thái xanh.
