@@ -199,3 +199,68 @@ $("homeButton").addEventListener("click",()=>{
 });
 loadGoogleTiles();
 loadOsmWindow(CITY.lon,CITY.lat,true);
+
+
+// --- Final usability layer: place search, GPS, coordinates and display controls ---
+const coordinateNode = document.getElementById("liveCoordinates");
+const cameraButton = document.getElementById("cameraModeButton");
+const locateButton = document.getElementById("locateButton");
+const searchForm = document.getElementById("placeSearchForm");
+const searchInput = document.getElementById("placeSearchInput");
+const searchResult = document.getElementById("placeSearchResult");
+let followCamera = false;
+let nightMode = false;
+
+function updateCoordinates(){
+  if(coordinateNode) coordinateNode.textContent = player.lat.toFixed(5)+"°N, "+player.lon.toFixed(5)+"°E";
+}
+const oldAnimateCoordinateHook = requestAnimationFrame;
+setInterval(updateCoordinates, 500);
+
+cameraButton?.addEventListener("click",()=>{
+  followCamera=!followCamera;
+  viewer.trackedEntity=followCamera?body:undefined;
+  cameraButton.textContent=followCamera?"Tắt camera theo nhân vật":"Bật camera theo nhân vật";
+});
+locateButton?.addEventListener("click",()=>{
+  if(!navigator.geolocation){searchResult.textContent="Thiết bị không hỗ trợ định vị.";return;}
+  searchResult.textContent="Đang xin quyền vị trí…";
+  navigator.geolocation.getCurrentPosition(pos=>{
+    player.lat=pos.coords.latitude; player.lon=pos.coords.longitude;
+    viewer.trackedEntity=undefined;
+    viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(player.lon,player.lat,950),
+      orientation:{heading:0,pitch:Cesium.Math.toRadians(-55),roll:0},duration:1.5});
+    loadOsmWindow(player.lon,player.lat,true);
+    searchResult.textContent="Đã đưa bản đồ đến vị trí thiết bị.";
+    updateCoordinates();
+  },err=>{
+    searchResult.textContent=err.code===1?"Bạn chưa cấp quyền vị trí. Hãy cho phép định vị trong trình duyệt.":"Không lấy được vị trí. Hãy kiểm tra GPS và thử lại.";
+  },{enableHighAccuracy:true,timeout:12000,maximumAge:30000});
+});
+searchForm?.addEventListener("submit",async e=>{
+  e.preventDefault();
+  const term=searchInput.value.trim();
+  if(!term)return;
+  searchResult.textContent="Đang tìm địa điểm…";
+  try{
+    const url="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=vn&q="+encodeURIComponent(term+" Cần Thơ");
+    const response=await fetch(url,{headers:{Accept:"application/json"}});
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    const found=await response.json();
+    if(!found.length){searchResult.textContent="Không tìm thấy địa điểm. Thử tên đường hoặc địa danh khác.";return;}
+    const p=found[0],lat=Number(p.lat),lon=Number(p.lon);
+    player.lat=lat;player.lon=lon;viewer.trackedEntity=undefined;
+    viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(lon,lat,750),
+      orientation:{heading:0,pitch:Cesium.Math.toRadians(-58),roll:0},duration:1.6});
+    loadOsmWindow(lon,lat,true);
+    searchResult.textContent=p.display_name;
+    updateCoordinates();
+  }catch(err){console.warn(err);searchResult.textContent="Máy chủ tìm kiếm đang bận. Vui lòng thử lại sau.";}
+});
+document.getElementById("nightModeButton")?.addEventListener("click",e=>{
+  nightMode=!nightMode;
+  viewer.scene.globe.enableLighting=true;
+  viewer.clock.currentTime=Cesium.JulianDate.fromDate(new Date(nightMode?"2026-12-31T19:00:00Z":"2026-12-31T05:00:00Z"));
+  viewer.clock.shouldAnimate=false;
+  e.currentTarget.textContent=nightMode?"Chuyển ánh sáng ban ngày":"Chuyển ánh sáng buổi tối";
+});
