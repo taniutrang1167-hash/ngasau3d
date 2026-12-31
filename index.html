@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#101820" />
+    <meta name="description" content="Mô phỏng đô thị Cần Thơ 3D trên dữ liệu địa lý thực tế." />
+    <title>Cần Thơ 3D — Mô phỏng đô thị</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="cesiumContainer"></div>
+      <header class="topbar">
+        <div class="brand-mark">CT</div>
+        <div class="brand-copy"><strong>CẦN THƠ 3D</strong><span>MÔ PHỎNG ĐÔ THỊ</span></div>
+        <div class="live-pill"><i></i> BẢN ĐỒ 3D</div>
+      </header>
+      <aside class="map-panel">
+        <div class="panel-kicker">ĐỊA ĐIỂM</div>
+        <h1>Thành phố Cần Thơ</h1>
+        <p class="subtle">Đồng bằng sông Cửu Long · Việt Nam</p>
+        <div class="coordinates"><span>VỊ TRÍ TRUNG TÂM</span><b>10.0452°N, 105.7469°E</b></div>
+        <button id="homeButton" class="panel-button">⌖ Về trung tâm Cần Thơ</button>
+        <div class="layer-status">
+          <div><span class="status-dot" id="googleDot"></span><span>Google Photorealistic 3D</span><b id="googleStatus">Đang kiểm tra</b></div>
+          <div><span class="status-dot" id="osmDot"></span><span>Dữ liệu đường OSM</span><b id="osmStatus">Chưa tải</b></div>
+        </div>
+        <p class="hint">Dùng chuột hoặc cảm ứng để xoay, nghiêng, phóng to và khám phá bản đồ.</p>
+      </aside>
+      <div class="bottom-note">DỮ LIỆU BẢN ĐỒ © GOOGLE · © OPENSTREETMAP CONTRIBUTORS</div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
