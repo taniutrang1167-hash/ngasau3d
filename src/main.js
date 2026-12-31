@@ -2,154 +2,200 @@ import "cesium/Build/Cesium/Widgets/widgets.css";
 import * as Cesium from "cesium";
 import "./style.css";
 
-const CITY = { lon: 105.7469, lat: 10.0452, height: 0 };
+const CITY = { lon: 105.7469, lat: 10.0452 };
 const googleKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
-
 const viewer = new Cesium.Viewer("cesiumContainer", {
-  animation: false, timeline: false, geocoder: false, homeButton: false,
-  sceneModePicker: false, baseLayerPicker: false, navigationHelpButton: false,
-  fullscreenButton: false, infoBox: false, selectionIndicator: false,
-  shouldAnimate: true, terrain: Cesium.Terrain.fromWorldTerrain(),
+  animation:false,timeline:false,geocoder:false,homeButton:false,sceneModePicker:false,
+  baseLayerPicker:false,navigationHelpButton:false,fullscreenButton:false,infoBox:false,
+  selectionIndicator:false,shouldAnimate:true,terrain:Cesium.Terrain.fromWorldTerrain()
 });
-viewer.scene.globe.enableLighting = true;
-viewer.scene.globe.depthTestAgainstTerrain = true;
-viewer.scene.screenSpaceCameraController.minimumZoomDistance = 8;
-viewer.scene.screenSpaceCameraController.maximumZoomDistance = 800000;
-viewer.camera.setView({
-  destination: Cesium.Cartesian3.fromDegrees(CITY.lon, CITY.lat, 11500),
-  orientation: { heading: 0, pitch: Cesium.Math.toRadians(-48), roll: 0 },
-});
+viewer.scene.globe.enableLighting=true;
+viewer.scene.globe.depthTestAgainstTerrain=true;
+viewer.scene.screenSpaceCameraController.minimumZoomDistance=8;
+viewer.scene.screenSpaceCameraController.maximumZoomDistance=800000;
+viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(CITY.lon,CITY.lat,11500),
+  orientation:{heading:0,pitch:Cesium.Math.toRadians(-48),roll:0}});
 
-const setStatus = (id, dotId, text, ok = false) => {
-  document.getElementById(id).textContent = text;
-  document.getElementById(dotId).classList.toggle("ok", ok);
-};
-
-async function loadGooglePhotorealisticTiles() {
-  if (!googleKey || googleKey.includes("PASTE_YOUR")) {
-    setStatus("googleStatus", "googleDot", "Cần API key");
-    return;
-  }
-  try {
-    const url = `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(googleKey)}`;
-    const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
-      maximumScreenSpaceError: 2, maximumMemoryUsage: 1024,
-      dynamicScreenSpaceError: true, preferLeaves: true,
-    });
-    viewer.scene.primitives.add(tileset);
-    setStatus("googleStatus", "googleDot", "Đã kết nối", true);
-  } catch (error) {
-    console.error("Google 3D Tiles:", error);
-    setStatus("googleStatus", "googleDot", "Lỗi API key");
-  }
+const $=id=>document.getElementById(id);
+const status=(id,dot,text,ok=false)=>{$(id).textContent=text;$(dot).classList.toggle("ok",ok);};
+let googleTiles;
+async function loadGoogleTiles(){
+  if(!googleKey||googleKey.includes("PASTE_YOUR")){status("googleStatus","googleDot","Cần API key");return;}
+  try{
+    googleTiles=await Cesium.Cesium3DTileset.fromUrl(
+      `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(googleKey)}`,
+      {maximumScreenSpaceError:2,maximumMemoryUsage:768,dynamicScreenSpaceError:true}
+    );
+    viewer.scene.primitives.add(googleTiles);
+    status("googleStatus","googleDot","Đã kết nối",true);
+  }catch(e){console.error(e);status("googleStatus","googleDot","Lỗi API / billing");}
 }
 
-// OSM roads and useful public places around central Ninh Kieu.
-async function loadOsmData() {
-  const south = 10.015, west = 105.705, north = 10.075, east = 105.79;
-  const query = `[out:json][timeout:25];(way["highway"](${south},${west},${north},${east});node["amenity"](${south},${west},${north},${east});node["shop"](${south},${west},${north},${east}););out center geom;`;
-  try {
-    const response = await fetch("https://overpass-api.de/api/interpreter", {
-      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-      body: "data=" + encodeURIComponent(query),
-    });
-    if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
-    const data = await response.json();
-    const roads = new Cesium.CustomDataSource("OpenStreetMap roads");
-    const places = new Cesium.CustomDataSource("OpenStreetMap places");
-    for (const item of data.elements ?? []) {
-      const tags = item.tags ?? {};
-      if (item.type === "way" && tags.highway && item.geometry?.length > 1) {
-        roads.entities.add({ polyline: {
-          positions: item.geometry.map(p => Cesium.Cartesian3.fromDegrees(p.lon, p.lat, 2)),
-          width: 2, material: new Cesium.Color(1, .76, .35, .78), clampToGround: true,
+// Geographic data is fetched in small view windows, not as one enormous city-wide request.
+let osmSource, lastOsmCenter=null, osmBusy=false;
+const traffic=[];
+const npcEntities=[];
+const roadPaths=[];
+function metersBetween(a,b){
+  const dy=(a.lat-b.lat)*111320,dx=(a.lon-b.lon)*111320*Math.cos(Cesium.Math.toRadians(a.lat));
+  return Math.hypot(dx,dy);
+}
+async function loadOsmWindow(lon,lat,force=false){
+  if(osmBusy)return;
+  if(lastOsmCenter&&!force&&metersBetween({lon,lat},lastOsmCenter)<1250)return;
+  osmBusy=true;
+  const radius=Math.max(.006,Math.min(.018,viewer.camera.positionCartographic.height/180000));
+  const south=lat-radius, north=lat+radius, west=lon-radius/Math.cos(Cesium.Math.toRadians(lat)), east=lon+radius/Math.cos(Cesium.Math.toRadians(lat));
+  const q=`[out:json][timeout:35];(way["highway"](${south},${west},${north},${east});way["building"](${south},${west},${north},${east});node["amenity"](${south},${west},${north},${east});node["shop"](${south},${west},${north},${east});node["tourism"](${south},${west},${north},${east});way["amenity"](${south},${west},${north},${east});way["shop"](${south},${west},${north},${east}););out center geom;`;
+  try{
+    const response=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:"data="+encodeURIComponent(q)});
+    if(!response.ok)throw new Error("Overpass HTTP "+response.status);
+    const data=await response.json();
+    if(osmSource)viewer.dataSources.remove(osmSource,true);
+    osmSource=new Cesium.CustomDataSource("OSM - roads buildings and places");
+    roadPaths.length=0;
+    for(const ent of traffic)viewer.entities.remove(ent);
+    traffic.length=0;
+    for(const ent of npcEntities)viewer.entities.remove(ent);
+    npcEntities.length=0;
+    let roads=0,buildings=0,places=0;
+    for(const item of data.elements||[]){
+      const tags=item.tags||{};
+      const center=item.center||((item.lat&&item.lon)?{lat:item.lat,lon:item.lon}:null);
+      if(item.type==="way"&&tags.highway&&item.geometry?.length>1){
+        const pts=item.geometry.map(p=>({lon:p.lon,lat:p.lat}));
+        roadPaths.push(pts);
+        osmSource.entities.add({polyline:{positions:pts.map(p=>Cesium.Cartesian3.fromDegrees(p.lon,p.lat,1.5)),
+          width:tags.highway==="motorway"||tags.highway==="primary"?3:1.6,
+          material:Cesium.Color.fromCssColorString("#f3bd66").withAlpha(.78),clampToGround:true}});
+        roads++;
+      }
+      if(item.type==="way"&&tags.building&&item.geometry?.length>2){
+        const pts=item.geometry.map(p=>Cesium.Cartesian3.fromDegrees(p.lon,p.lat));
+        const levels=Number(tags["building:levels"])||2;
+        const explicit=Number.parseFloat(tags.height);
+        const height=Math.max(3,Math.min(90,explicit||levels*3.1));
+        const colors=["#b8a18a","#d3c0a6","#9faaa8","#c9b9a1","#aab8b0","#d7c8b3"];
+        const seed=(Number(item.id)||0)%colors.length;
+        osmSource.entities.add({polygon:{
+          hierarchy:new Cesium.PolygonHierarchy(pts),height:0,extrudedHeight:height,
+          material:Cesium.Color.fromCssColorString(colors[seed]).withAlpha(.86),
+          outline:true,outlineColor:Cesium.Color.fromCssColorString("#554f48").withAlpha(.55)
         }});
-      } else if (item.type === "node" && (tags.amenity || tags.shop)) {
-        const name = tags.name || tags.amenity || tags.shop || "Địa điểm";
-        places.entities.add({
-          position: Cesium.Cartesian3.fromDegrees(item.lon, item.lat, 5),
-          point: { pixelSize: 7, color: Cesium.Color.fromCssColorString("#22d3a6"), outlineColor: Cesium.Color.WHITE, outlineWidth: 1, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND },
-          label: { text: name, font: "11px sans-serif", fillColor: Cesium.Color.WHITE, outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cesium.Cartesian2(0, -13), scaleByDistance: new Cesium.NearFarScalar(500, 1, 5000, .45) },
-        });
+        buildings++;
+      }
+      if(center&&(tags.amenity||tags.shop||tags.tourism)){
+        const name=tags.name||tags.amenity||tags.shop||tags.tourism||"Địa điểm";
+        const type=tags.amenity||tags.shop||tags.tourism;
+        const pos=Cesium.Cartesian3.fromDegrees(center.lon,center.lat,3);
+        const e=osmSource.entities.add({position:pos,
+          point:{pixelSize:8,color:Cesium.Color.fromCssColorString("#27d6ad"),outlineColor:Cesium.Color.WHITE,outlineWidth:1},
+          label:{text:name,font:"11px sans-serif",fillColor:Cesium.Color.WHITE,outlineColor:Cesium.Color.BLACK,
+            outlineWidth:2,style:Cesium.LabelStyle.FILL_AND_OUTLINE,pixelOffset:new Cesium.Cartesian2(0,-14),
+            scaleByDistance:new Cesium.NearFarScalar(300,1,3500,.35)},
+          description:`<b>${name}</b><br>Loại địa điểm: ${type}<br>Dữ liệu: OpenStreetMap`});
+        e.name=name;
+        e.properties=new Cesium.PropertyBag({placeType:type,placeName:name});
+        npcEntities.push(e);places++;
       }
     }
-    await viewer.dataSources.add(roads);
-    await viewer.dataSources.add(places);
-    setStatus("osmStatus", "osmDot", `${roads.entities.values.length} đường · ${places.entities.values.length} điểm`, true);
-  } catch (error) {
-    console.warn("OSM unavailable:", error);
-    setStatus("osmStatus", "osmDot", "Không tải được");
+    await viewer.dataSources.add(osmSource);
+    spawnTraffic();
+    lastOsmCenter={lon,lat};
+    status("osmStatus","osmDot",`${roads} đường · ${buildings} nhà · ${places} điểm`,true);
+  }catch(e){console.warn("OSM load failed",e);status("osmStatus","osmDot","Lỗi tải / thử lại");}
+  finally{osmBusy=false;}
+}
+
+function spawnTraffic(){
+  const paths=roadPaths.filter(p=>p.length>5);
+  if(!paths.length)return;
+  for(let i=0;i<Math.min(18,paths.length);i++){
+    const path=paths[Math.floor(i*paths.length/Math.min(18,paths.length))];
+    const start=(i*7)%Math.max(1,path.length-1);
+    const vehicle={path,index:start,phase:0,speed:.8+(i%4)*.32};
+    const entity=viewer.entities.add({
+      position:new Cesium.CallbackProperty(()=>{
+        const p=vehicle.path[Math.floor(vehicle.index)%vehicle.path.length];
+        return Cesium.Cartesian3.fromDegrees(p.lon,p.lat,1.1);
+      },false),
+      ellipsoid:{radii:new Cesium.Cartesian3(1.7,.8,.65),
+        material:Cesium.Color.fromCssColorString(["#e6e8e9","#d84c3f","#e6bd42","#2b75b9"][i%4])}
+    });
+    traffic.push(entity);
+    entity._vehicle=vehicle;
   }
 }
 
-// A simple walkable 3D avatar placed on the real geographic surface.
-const player = { lon: CITY.lon, lat: CITY.lat, heading: 0, speed: 0, running: false };
-const playerPosition = () => Cesium.Cartesian3.fromDegrees(player.lon, player.lat, 1.8);
-const body = viewer.entities.add({
-  position: new Cesium.CallbackProperty(playerPosition, false),
-  cylinder: { length: 1.35, topRadius: .28, bottomRadius: .34, material: Cesium.Color.fromCssColorString("#1678e8"), outline: true, outlineColor: Cesium.Color.WHITE },
-});
-const head = viewer.entities.add({
-  position: new Cesium.CallbackProperty(() => Cesium.Cartesian3.fromDegrees(player.lon, player.lat, 2.75), false),
-  ellipsoid: { radii: new Cesium.Cartesian3(.27, .27, .27), material: Cesium.Color.fromCssColorString("#f1c49b"), outline: true, outlineColor: Cesium.Color.WHITE },
-});
-const facing = viewer.entities.add({
-  position: new Cesium.CallbackProperty(() => Cesium.Cartesian3.fromDegrees(
-    player.lon + Math.sin(player.heading) * .000012,
-    player.lat + Math.cos(player.heading) * .000012, 2.1), false),
-  point: { pixelSize: 8, color: Cesium.Color.YELLOW, outlineColor: Cesium.Color.BLACK, outlineWidth: 1 },
+const player={lon:CITY.lon,lat:CITY.lat,heading:0,speed:0};
+const playerPos=()=>Cesium.Cartesian3.fromDegrees(player.lon,player.lat,1.8);
+const body=viewer.entities.add({position:new Cesium.CallbackProperty(playerPos,false),
+  cylinder:{length:1.35,topRadius:.28,bottomRadius:.34,material:Cesium.Color.fromCssColorString("#1678e8"),outline:true,outlineColor:Cesium.Color.WHITE}});
+viewer.entities.add({position:new Cesium.CallbackProperty(()=>Cesium.Cartesian3.fromDegrees(player.lon,player.lat,2.75),false),
+  ellipsoid:{radii:new Cesium.Cartesian3(.27,.27,.27),material:Cesium.Color.fromCssColorString("#f1c49b")}});
+viewer.entities.add({position:new Cesium.CallbackProperty(()=>Cesium.Cartesian3.fromDegrees(
+  player.lon+Math.sin(player.heading)*.000012,player.lat+Math.cos(player.heading)*.000012,2.1),false),
+  point:{pixelSize:8,color:Cesium.Color.YELLOW,outlineColor:Cesium.Color.BLACK,outlineWidth:1}});
+
+const keys=new Set();
+const keyMap={KeyW:"forward",ArrowUp:"forward",KeyS:"back",ArrowDown:"back",KeyA:"left",ArrowLeft:"left",KeyD:"right",ArrowRight:"right",ShiftLeft:"run",ShiftRight:"run"};
+window.addEventListener("keydown",e=>{if(keyMap[e.code]){keys.add(keyMap[e.code]);e.preventDefault();}});
+window.addEventListener("keyup",e=>{if(keyMap[e.code])keys.delete(keyMap[e.code]);});
+window.addEventListener("blur",()=>keys.clear());
+document.querySelectorAll("[data-move]").forEach(b=>{
+  const a=b.dataset.move;
+  b.addEventListener("pointerdown",e=>{e.preventDefault();keys.add(a);b.classList.add("pressed");});
+  ["pointerup","pointercancel","pointerleave"].forEach(t=>b.addEventListener(t,e=>{e.preventDefault();keys.delete(a);b.classList.remove("pressed");}));
 });
 
-const keys = new Set();
-const keyMap = { KeyW: "forward", ArrowUp: "forward", KeyS: "back", ArrowDown: "back", KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", ShiftLeft: "run", ShiftRight: "run" };
-window.addEventListener("keydown", e => { if (keyMap[e.code]) { keys.add(keyMap[e.code]); e.preventDefault(); } });
-window.addEventListener("keyup", e => { if (keyMap[e.code]) keys.delete(keyMap[e.code]); });
-window.addEventListener("blur", () => keys.clear());
-document.querySelectorAll("[data-move]").forEach(button => {
-  const action = button.dataset.move;
-  const start = e => { e.preventDefault(); keys.add(action); button.classList.add("pressed"); };
-  const stop = e => { e.preventDefault(); keys.delete(action); button.classList.remove("pressed"); };
-  button.addEventListener("pointerdown", start);
-  ["pointerup", "pointercancel", "pointerleave"].forEach(type => button.addEventListener(type, stop));
-});
-
-let previous = performance.now();
-function animatePlayer(now) {
-  const dt = Math.min((now - previous) / 1000, .05);
-  previous = now;
-  const forward = keys.has("forward") ? 1 : 0;
-  const back = keys.has("back") ? 1 : 0;
-  const left = keys.has("left") ? 1 : 0;
-  const right = keys.has("right") ? 1 : 0;
-  const turning = right - left;
-  player.heading += turning * 1.8 * dt;
-  const direction = forward - back;
-  player.running = keys.has("run");
-  player.speed = direction * (player.running ? 5.2 : 2.2);
-  if (direction) {
-    const distance = player.speed * dt;
-    const northMeters = Math.cos(player.heading) * distance;
-    const eastMeters = Math.sin(player.heading) * distance;
-    player.lat += northMeters / 111320;
-    player.lon += eastMeters / (111320 * Math.cos(Cesium.Math.toRadians(player.lat)));
+let previous=performance.now(),lastOsmCheck=0;
+function animate(now){
+  const dt=Math.min((now-previous)/1000,.05);previous=now;
+  const direction=(keys.has("forward")?1:0)-(keys.has("back")?1:0);
+  const turning=(keys.has("right")?1:0)-(keys.has("left")?1:0);
+  player.heading+=turning*1.8*dt;
+  player.speed=direction*(keys.has("run")?5.2:2.2);
+  if(direction){
+    const d=player.speed*dt;
+    player.lat+=Math.cos(player.heading)*d/111320;
+    player.lon+=Math.sin(player.heading)*d/(111320*Math.cos(Cesium.Math.toRadians(player.lat)));
   }
-  document.getElementById("playerState").textContent = direction ? (player.running ? "ĐANG CHẠY" : "ĐANG ĐI BỘ") : "ĐỨNG YÊN";
-  document.getElementById("playerSpeed").textContent = `${Math.abs(player.speed).toFixed(1)} m/s`;
-  requestAnimationFrame(animatePlayer);
-}
-requestAnimationFrame(animatePlayer);
-
-document.getElementById("followButton").addEventListener("click", () => {
-  viewer.trackedEntity = body;
-});
-document.getElementById("homeButton").addEventListener("click", () => {
-  viewer.trackedEntity = undefined;
-  player.lon = CITY.lon; player.lat = CITY.lat; player.heading = 0;
-  viewer.camera.flyTo({
-    destination: Cesium.Cartesian3.fromDegrees(CITY.lon, CITY.lat, 850),
-    orientation: { heading: 0, pitch: Cesium.Math.toRadians(-55), roll: 0 }, duration: 1.6,
+  $("playerState").textContent=direction?(keys.has("run")?"ĐANG CHẠY":"ĐANG ĐI BỘ"):"ĐỨNG YÊN";
+  $("playerSpeed").textContent=Math.abs(player.speed).toFixed(1)+" m/s";
+  traffic.forEach(ent=>{
+    const v=ent._vehicle;if(!v)return;
+    v.phase+=dt*v.speed;
+    v.index=(v.index+Math.max(0,Math.floor(v.phase)))%v.path.length;
+    v.phase%=1;
   });
-});
+  if(now-lastOsmCheck>5000){lastOsmCheck=now;loadOsmWindow(player.lon,player.lat);}
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
 
-loadGooglePhotorealisticTiles();
-loadOsmData();
+function speak(text){
+  if(!("speechSynthesis" in window)){alert("Trình duyệt này chưa hỗ trợ đọc tiếng nói.");return;}
+  speechSynthesis.cancel();
+  const utterance=new SpeechSynthesisUtterance(text);
+  utterance.lang="vi-VN";utterance.rate=.94;utterance.pitch=1;
+  const voices=speechSynthesis.getVoices();
+  utterance.voice=voices.find(v=>v.lang.toLowerCase().startsWith("vi"))||null;
+  speechSynthesis.speak(utterance);
+}
+viewer.selectedEntityChanged.addEventListener(entity=>{
+  if(!entity||!entity.name)return;
+  $("npcName").textContent=entity.name;
+  $("npcLine").textContent=`Chào bạn! Đây là ${entity.name}. Bạn đang khám phá khu vực Cần Thơ. Chúc bạn có chuyến tham quan vui vẻ!`;
+  $("npcPanel").classList.add("visible");
+});
+$("npcSpeak").addEventListener("click",()=>speak($("npcLine").textContent));
+$("npcClose").addEventListener("click",()=>{$("npcPanel").classList.remove("visible");viewer.selectedEntity=undefined;});
+$("followButton").addEventListener("click",()=>{viewer.trackedEntity=body;});
+$("homeButton").addEventListener("click",()=>{
+  viewer.trackedEntity=undefined;player.lon=CITY.lon;player.lat=CITY.lat;player.heading=0;
+  viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(CITY.lon,CITY.lat,850),
+    orientation:{heading:0,pitch:Cesium.Math.toRadians(-55),roll:0},duration:1.6});
+});
+loadGoogleTiles();
+loadOsmWindow(CITY.lon,CITY.lat,true);
