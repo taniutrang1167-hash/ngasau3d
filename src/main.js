@@ -140,10 +140,10 @@ function animatePlayer(now) {
 requestAnimationFrame(animatePlayer);
 
 document.getElementById("followButton").addEventListener("click", () => {
-  viewer.camera.lookAt(playerPosition(), new Cesium.HeadingPitchRange(player.heading, Cesium.Math.toRadians(-28), 28));
-  viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  viewer.trackedEntity = body;
 });
 document.getElementById("homeButton").addEventListener("click", () => {
+  viewer.trackedEntity = undefined;
   player.lon = CITY.lon; player.lat = CITY.lat; player.heading = 0;
   viewer.camera.flyTo({
     destination: Cesium.Cartesian3.fromDegrees(CITY.lon, CITY.lat, 850),
